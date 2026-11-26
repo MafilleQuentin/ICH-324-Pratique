@@ -1,54 +1,65 @@
-
-name: Publish Release to npmjs
+name: Release Pipeline
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Tag de la release à publier (ex: v1.2.3)'
-        required: true
-        type: string
 
 permissions:
-  contents: read
+  actions: read
+  contents: write
+
+env:
+  BUILD_WORKFLOW: build.yml
+  ARTIFACT_NAME: build-artifact
 
 jobs:
-  publish-npm:
+  release:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Téléchargement des livrables de la release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          mkdir -p dist
-
-          gh release download "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern "package-${TAG}.tar.gz" \
-            --dir dist
-
-      - name: Extraction des fichiers de release
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          tar -xzf "dist/package-${TAG}.tar.gz" -C dist
-
-          rm "dist/package-${TAG}.tar.gz"
-
-          test -f dist/package.json || {
-            echo "::error::package.json introuvable"
-            exit 1
-          }
-
-      - name: Configuration de Node.js
-        uses: actions/setup-node@v5
+      - name: Récupération de l'artefact du dernier build réussi
+        uses: dawidd6/action-download-artifact@v28
         with:
-          node-version: '26'
-          registry-url: 'https://registry.npmjs.org/'
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          workflow: ${{ env.BUILD_WORKFLOW }}
+          workflow_conclusion: success
+          branch: ${{ github.ref_name }}
+          name: ${{ env.ARTIFACT_NAME }}
+          path: dist/
 
-      - name: Publication du package
-        run: npm publish ./dist --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Lecture et validation de la version (SemVer)
+        run: |
+          VERSION=$(jq -r .version dist/package.json)
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' n'est pas une version SemVer valide"
+            exit 1
+          fi
+
+          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+
+      - name: Vérification que le tag n'existe pas déjà
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "::error::Le tag $TAG existe déjà"
+            exit 1
+          fi
+
+      - name: Création du tag Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "$TAG"
+
+      - name: Création de l'archive de publication
+        run: |
+          tar -czf "package-${TAG}.tar.gz" -C dist .
+
+      - name: Publication de la release GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Release ${{ env.TAG }}
+          generate_release_notes: true
+          files: package-${{ env.TAG }}.tar.gz

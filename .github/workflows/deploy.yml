@@ -1,24 +1,46 @@
+
 name: Publish Release to npmjs
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de la release à publier (ex: v1.2.3)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   publish-npm:
     runs-on: ubuntu-latest
+
     steps:
       - name: Téléchargement des livrables de la release
-        env: 
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
         run: |
-          mkdir dist
-          gh release download ${{ github.event.release.tag_name }} --repo ${{ github.repository }} --dir dist --archive tar.gz
+          mkdir -p dist
 
-      - name: Unzip des fichiers de release
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "package-${TAG}.tar.gz" \
+            --dir dist
+
+      - name: Extraction des fichiers de release
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          tar -xzf dist/*.tar.gz -C dist --strip-components=1
-          # Nettoyage de l'archive
-          rm dist/*.tar.gz
+          tar -xzf "dist/package-${TAG}.tar.gz" -C dist
+
+          rm "dist/package-${TAG}.tar.gz"
+
+          test -f dist/package.json || {
+            echo "::error::package.json introuvable"
+            exit 1
+          }
 
       - name: Configuration de Node.js
         uses: actions/setup-node@v5
