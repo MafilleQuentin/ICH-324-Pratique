@@ -9,7 +9,7 @@ permissions:
 
 env:
   BUILD_WORKFLOW: build.yml
-  ARTIFACT_NAME: build_artifact
+  ARTIFACT_NAME: build-artifact
 
 jobs:
   release:
