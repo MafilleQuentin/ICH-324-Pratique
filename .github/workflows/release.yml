@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Récupération du dépôt
+        uses: actions/checkout@v4
+
       - name: Récupération de l'artefact du dernier build réussi
         uses: dawidd6/action-download-artifact@v28
         with:
